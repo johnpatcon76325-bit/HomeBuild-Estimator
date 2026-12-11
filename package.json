@@ -1,0 +1,30 @@
+{
+  "name": "joblock-electro-takeoff",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JobLock+ Electro Takeoff — mobile-first NC residential electrical material takeoff for rough-in and trim-out.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "node scripts/next-build.mjs",
+    "start": "next start",
+    "test": "vitest run",
+    "postinstall": "node scripts/copy-pdf-worker.mjs"
+  },
+  "dependencies": {
+    "next": "^15.5.4",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "puppeteer-core": "^26.1.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}
