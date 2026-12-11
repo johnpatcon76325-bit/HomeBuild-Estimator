@@ -124,8 +124,24 @@ export interface BlueprintRef {
   pageCount?: number;
 }
 
+export interface JobQuote {
+  /** 0–50. Values outside the range are clamped. */
+  marginPercent: number;
+  /** Markup adds the percent on top of cost. Gross margin prices at cost / (1 − margin). */
+  marginMode: "markup" | "gross";
+  roughHours: number;
+  roughRate: number;
+  trimHours: number;
+  trimRate: number;
+  permitFee: number;
+  dimmers: number;
+  /** Client text can list rough-in and trim-out sale amounts. It never lists cost. */
+  includePhaseSplit: boolean;
+}
+
 export interface Job extends HouseInput {
   blueprint: BlueprintRef;
   calibration: Calibration | null;
   updatedAt: string;
+  quote?: JobQuote;
 }

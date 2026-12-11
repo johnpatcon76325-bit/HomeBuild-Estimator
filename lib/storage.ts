@@ -1,6 +1,8 @@
+import { defaultPriceBook, type PriceBookState } from "./supplier-pricing";
 import type { Job } from "./types";
 
 const KEY = "joblock.electro.v1";
+const PRICE_KEY = "joblock.electro.prices.v1";
 const DB_NAME = "joblock-electro";
 const STORE = "blueprints";
 
@@ -25,6 +27,35 @@ export function loadStore(): StoreData | null {
 export function saveStore(data: StoreData): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadPriceBook(): PriceBookState {
+  if (typeof localStorage === "undefined") return defaultPriceBook();
+  try {
+    const raw = localStorage.getItem(PRICE_KEY);
+    if (!raw) return defaultPriceBook();
+    const data = JSON.parse(raw) as Partial<PriceBookState>;
+    const book = data.book === "nc-avg" || data.book === "custom" || data.book === "ces" ? data.book : "ces";
+    const overrides: Record<string, number> = {};
+    if (data.overrides && typeof data.overrides === "object") {
+      for (const [sku, price] of Object.entries(data.overrides)) {
+        const value = Number(price);
+        if (Number.isFinite(value) && value >= 0) overrides[sku] = value;
+      }
+    }
+    return { book, overrides };
+  } catch {
+    return defaultPriceBook();
+  }
+}
+
+export function savePriceBook(state: PriceBookState): boolean {
+  try {
+    localStorage.setItem(PRICE_KEY, JSON.stringify(state));
     return true;
   } catch {
     return false;

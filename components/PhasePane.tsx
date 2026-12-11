@@ -1,6 +1,16 @@
 import type { MaterialLine, Takeoff, WireTotal } from "@/lib/ncec-engine";
+import { formatMoney, type PricedItem, type PricedQuote, type PricedWire } from "@/lib/supplier-pricing";
+import { PriceButton } from "./PriceButton";
 
-function WireCard({ wire }: { wire: WireTotal }) {
+function WireCard({
+  wire,
+  priced,
+  onOverride,
+}: {
+  wire: WireTotal;
+  priced?: PricedWire;
+  onOverride: (sku: string, price: number) => void;
+}) {
   const id = wire.cable.replace("/", "-");
   return (
     <article className="rounded-2xl border border-line bg-panel p-4">
@@ -39,11 +49,35 @@ function WireCard({ wire }: { wire: WireTotal }) {
           ))}
         </ul>
       </details>
+      {priced ? (
+        <div className="mt-3 grid gap-2">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-slate-300">
+              Billed {priced.billedQty} {priced.billedUnit === "coil" ? "× 250 ft" : "ft"}
+            </p>
+            <p className="qty text-xl font-bold text-amberjob" data-testid={`ext-${wire.cable.replace("/", "-")}`}>
+              {formatMoney(priced.extended)}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <PriceButton sku={priced.coil.sku} price={priced.coil.unitPrice} unit="coil" overridden={priced.coil.overridden} onCommit={onOverride} />
+            <PriceButton sku={priced.perFt.sku} price={priced.perFt.unitPrice} unit="ft" overridden={priced.perFt.overridden} onCommit={onOverride} />
+          </div>
+        </div>
+      ) : null}
     </article>
   );
 }
 
-function MaterialCard({ line }: { line: MaterialLine }) {
+function MaterialCard({
+  line,
+  priced,
+  onOverride,
+}: {
+  line: MaterialLine;
+  priced?: PricedItem;
+  onOverride: (sku: string, price: number) => void;
+}) {
   return (
     <article className="rounded-2xl border border-line bg-panel p-4" data-testid={`mat-${line.id}`}>
       <div className="flex items-start justify-between gap-3">
@@ -55,8 +89,16 @@ function MaterialCard({ line }: { line: MaterialLine }) {
             <p className="mt-1 text-xs font-bold uppercase tracking-wide text-amber-200">AHJ verify</p>
           ) : null}
         </div>
-        <p className="qty text-4xl font-bold text-amberjob">{line.qty}</p>
+        <div className="text-right">
+          <p className="qty text-4xl font-bold text-amberjob">{line.qty}</p>
+          {priced ? <p className="qty text-sm font-bold text-amber-100">{formatMoney(priced.extended)}</p> : null}
+        </div>
       </div>
+      {priced ? (
+        <div className="mt-3">
+          <PriceButton sku={priced.sku} price={priced.unitPrice} unit={priced.unit} overridden={priced.overridden} onCommit={onOverride} />
+        </div>
+      ) : null}
       <p className="mt-2 text-sm leading-relaxed text-slate-300">{line.fieldNote}</p>
     </article>
   );
@@ -65,9 +107,19 @@ function MaterialCard({ line }: { line: MaterialLine }) {
 export function PhasePane({
   phase,
   takeoff,
+  priced,
+  onOverride,
+  dimmers,
+  onDimmers,
+  priceNote,
 }: {
   phase: "rough-in" | "trim-out";
   takeoff: Takeoff;
+  priced: PricedQuote;
+  onOverride: (sku: string, price: number) => void;
+  dimmers: number;
+  onDimmers: (count: number) => void;
+  priceNote: string;
 }) {
   const rough = phase === "rough-in";
   return (
@@ -80,13 +132,14 @@ export function PhasePane({
             ? `Cable includes homeruns, drops, and ${takeoff.wastePercent}% waste. Devices stay on Trim-Out. General lighting load is an informational ${takeoff.summary.lightingVa.toLocaleString()} VA at 3 VA per sq ft.`
             : "Devices, plates, trims, and alarms. Cable stays on the rough-in list."}
         </p>
+        <p className="mt-2 text-xs leading-relaxed text-slate-400">{priceNote} Tap a unit price to use your branch quote.</p>
       </header>
 
       {rough ? (
         <section className="space-y-3">
           <h3 className="text-sm font-bold uppercase tracking-wide text-slate-400">Wire</h3>
           {takeoff.wires.map((wire) => (
-            <WireCard key={wire.cable} wire={wire} />
+            <WireCard key={wire.cable} wire={wire} priced={priced.wires.find((item) => item.cable === wire.cable)} onOverride={onOverride} />
           ))}
         </section>
       ) : null}
@@ -94,8 +147,40 @@ export function PhasePane({
       <section className="space-y-3">
         <h3 className="text-sm font-bold uppercase tracking-wide text-slate-400">{rough ? "Boxes, breakers, support" : "Devices"}</h3>
         {(rough ? takeoff.roughIn : takeoff.trimOut).map((line) => (
-          <MaterialCard key={line.id} line={line} />
+          <MaterialCard key={line.id} line={line} priced={priced.items.find((item) => item.id === line.id)} onOverride={onOverride} />
         ))}
+        {rough ? null : (
+          <article className="rounded-2xl border border-line bg-panel p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Devices</p>
+                <h3 className="text-base font-bold">LED dimmer, no-neutral</h3>
+                <p className="mt-1 text-sm text-slate-400">Not required by the code count. Add the number this house actually gets.</p>
+              </div>
+              <p className="qty text-right text-sm font-bold text-amber-100">{formatMoney(priced.dimmers.extended)}</p>
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <button type="button" className="min-h-tap min-w-tap rounded-xl bg-slate-800 text-xl font-bold" aria-label="Fewer dimmers" onClick={() => onDimmers(Math.max(0, dimmers - 1))}>
+                −
+              </button>
+              <span className="qty text-2xl font-bold" data-testid="dimmer-count">
+                {dimmers}
+              </span>
+              <button type="button" className="min-h-tap min-w-tap rounded-xl bg-slate-800 text-xl font-bold" aria-label="More dimmers" onClick={() => onDimmers(dimmers + 1)}>
+                +
+              </button>
+            </div>
+            <div className="mt-3">
+              <PriceButton
+                sku={priced.dimmers.sku}
+                price={priced.dimmers.unitPrice}
+                unit={priced.dimmers.unit}
+                overridden={priced.dimmers.overridden}
+                onCommit={onOverride}
+              />
+            </div>
+          </article>
+        )}
       </section>
 
       {rough && takeoff.warnings.length > 0 ? (

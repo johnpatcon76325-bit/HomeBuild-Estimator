@@ -18,6 +18,8 @@ describe("supply-house SMS", () => {
     expect(text).toContain("AHJ — CONFIRM BEFORE ORDER");
     expect(text).not.toContain("<");
     expect(text).not.toContain("**");
+    expect(text).not.toContain("$");
+    expect(text.toLowerCase()).not.toMatch(/margin|wholesale|profit/);
   });
 
   it("can emit one phase at a time", () => {

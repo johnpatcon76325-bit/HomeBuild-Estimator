@@ -3,21 +3,32 @@
 import { useEffect, useMemo, useState } from "react";
 import { calculateTakeoff, clampWaste } from "@/lib/ncec-engine";
 import { blankJob, SAMPLE_HOUSES, toJob } from "@/lib/samples";
-import { loadStore, saveStore } from "@/lib/storage";
-import type { Job } from "@/lib/types";
+import { loadPriceBook, loadStore, savePriceBook, saveStore } from "@/lib/storage";
+import {
+  bookNote,
+  normalizeQuote,
+  priceTakeoff,
+  resetPriceBook,
+  withOverride,
+  type PriceBookId,
+  type PriceBookState,
+} from "@/lib/supplier-pricing";
+import type { Job, JobQuote } from "@/lib/types";
 import { BlueprintPane } from "./BlueprintPane";
 import { PhasePane } from "./PhasePane";
+import { PricingPane } from "./PricingPane";
 import { RoomsPane } from "./RoomsPane";
 import { SmsPane } from "./SmsPane";
 
-type Tab = "blueprint" | "rooms" | "rough" | "trim" | "sms";
+type Tab = "blueprint" | "rooms" | "rough" | "trim" | "quote" | "sms";
 
-const TABS: { id: Tab; label: string; full: string }[] = [
-  { id: "blueprint", label: "Plan", full: "Blueprint" },
-  { id: "rooms", label: "Rooms", full: "Rooms" },
-  { id: "rough", label: "Rough", full: "Rough-In" },
-  { id: "trim", label: "Trim", full: "Trim-Out" },
-  { id: "sms", label: "SMS", full: "SMS Export" },
+const TABS: { id: Tab; label: string; full: string; mark: string }[] = [
+  { id: "blueprint", label: "Plan", full: "Blueprint", mark: "▣" },
+  { id: "rooms", label: "Rooms", full: "Rooms", mark: "▢" },
+  { id: "rough", label: "Rough", full: "Rough-In", mark: "≡" },
+  { id: "trim", label: "Trim", full: "Trim-Out", mark: "⌁" },
+  { id: "quote", label: "Quote", full: "Pricing & Quote", mark: "◆" },
+  { id: "sms", label: "SMS", full: "SMS Export", mark: "✉" },
 ];
 
 export function JobLockApp() {
@@ -26,6 +37,7 @@ export function JobLockApp() {
   const [activeId, setActiveId] = useState(SAMPLE_HOUSES[0].id);
   const [tab, setTab] = useState<Tab>("blueprint");
   const [saved, setSaved] = useState<"phone" | "unsaved">("unsaved");
+  const [priceBook, setPriceBook] = useState<PriceBookState>({ book: "ces", overrides: {} });
 
   useEffect(() => {
     const stored = loadStore();
@@ -33,19 +45,32 @@ export function JobLockApp() {
       setJobs(stored.jobs);
       setActiveId(stored.jobs.some((job) => job.id === stored.activeId) ? stored.activeId : stored.jobs[0].id);
     }
+    setPriceBook(loadPriceBook());
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    setSaved(saveStore({ jobs, activeId }) ? "phone" : "unsaved");
-  }, [jobs, activeId, hydrated]);
+    const jobsOk = saveStore({ jobs, activeId });
+    const pricesOk = savePriceBook(priceBook);
+    setSaved(jobsOk && pricesOk ? "phone" : "unsaved");
+  }, [jobs, activeId, priceBook, hydrated]);
 
   const job = jobs.find((item) => item.id === activeId) ?? jobs[0];
+  const quote = normalizeQuote(job?.quote);
   const takeoff = useMemo(() => (job ? calculateTakeoff(job) : null), [job]);
+  const priced = useMemo(
+    () => (takeoff && job ? priceTakeoff(takeoff, priceBook, job.panelAmps, quote) : null),
+    [takeoff, job, priceBook, quote],
+  );
 
   function replace(next: Job) {
     setJobs((list) => list.map((item) => (item.id === next.id ? { ...next, updatedAt: new Date().toISOString() } : item)));
+  }
+
+  function setQuote(next: JobQuote) {
+    if (!job) return;
+    replace({ ...job, quote: next });
   }
 
   function loadSample(id: string) {
@@ -60,7 +85,7 @@ export function JobLockApp() {
     setTab("blueprint");
   }
 
-  if (!hydrated || !job || !takeoff) {
+  if (!hydrated || !job || !takeoff || !priced) {
     return (
       <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-ink px-6 text-center">
         <p className="text-sm font-bold uppercase tracking-[0.25em] text-amberjob">JobLock+</p>
@@ -147,7 +172,7 @@ export function JobLockApp() {
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-ink/95 px-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur md:static md:z-auto md:border-b md:border-t-0 md:px-4"
         aria-label="Sections"
       >
-        <div className="mx-auto grid max-w-5xl grid-cols-5 gap-1">
+        <div className="mx-auto grid max-w-5xl grid-cols-6 gap-1">
           {TABS.map((item) => (
             <button
               key={item.id}
@@ -159,7 +184,7 @@ export function JobLockApp() {
               className={`flex min-h-tap flex-col items-center justify-center rounded-xl text-xs font-bold md:text-sm ${tab === item.id ? "bg-slate-900 text-amberjob md:bg-amberjob md:text-slate-950" : "text-slate-300"}`}
             >
               <span className="text-base leading-none md:hidden" aria-hidden>
-                {item.id === "blueprint" ? "▣" : item.id === "rooms" ? "▢" : item.id === "rough" ? "≡" : item.id === "trim" ? "⌁" : "✉"}
+                {item.mark}
               </span>
               <span className="md:hidden">{item.label}</span>
               <span className="hidden md:inline">{item.full}</span>
@@ -171,9 +196,40 @@ export function JobLockApp() {
       <main className="mx-auto max-w-5xl px-4 pb-28 pt-4 md:pb-10">
         {tab === "blueprint" ? <BlueprintPane job={job} takeoff={takeoff} onChange={replace} onLoadSample={loadSample} /> : null}
         {tab === "rooms" ? <RoomsPane job={job} onChange={replace} /> : null}
-        {tab === "rough" ? <PhasePane phase="rough-in" takeoff={takeoff} /> : null}
-        {tab === "trim" ? <PhasePane phase="trim-out" takeoff={takeoff} /> : null}
-        {tab === "sms" ? <SmsPane job={job} takeoff={takeoff} /> : null}
+        {tab === "rough" ? (
+          <PhasePane
+            phase="rough-in"
+            takeoff={takeoff}
+            priced={priced}
+            onOverride={(sku, price) => setPriceBook((current) => withOverride(current, sku, price))}
+            dimmers={quote.dimmers}
+            onDimmers={(dimmers) => setQuote({ ...quote, dimmers })}
+            priceNote={bookNote(priceBook.book)}
+          />
+        ) : null}
+        {tab === "trim" ? (
+          <PhasePane
+            phase="trim-out"
+            takeoff={takeoff}
+            priced={priced}
+            onOverride={(sku, price) => setPriceBook((current) => withOverride(current, sku, price))}
+            dimmers={quote.dimmers}
+            onDimmers={(dimmers) => setQuote({ ...quote, dimmers })}
+            priceNote={bookNote(priceBook.book)}
+          />
+        ) : null}
+        {tab === "quote" ? (
+          <PricingPane
+            job={job}
+            quote={quote}
+            priced={priced}
+            book={priceBook}
+            onQuote={setQuote}
+            onBook={(id: PriceBookId) => setPriceBook((current) => ({ ...current, book: id }))}
+            onReset={() => setPriceBook(resetPriceBook())}
+          />
+        ) : null}
+        {tab === "sms" ? <SmsPane job={job} takeoff={takeoff} quote={quote} priced={priced} /> : null}
       </main>
 
     </div>

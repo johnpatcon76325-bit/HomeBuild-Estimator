@@ -54,7 +54,50 @@ async function run(name, width, height) {
   if (!sms.includes("JOBLOCK+") || !sms.includes("ROUGH-IN WIRE") || !sms.includes("TRIM-OUT")) {
     failures.push(`${name}: SMS export missing sections`);
   }
+  if (sms.includes("$") || /margin|wholesale|profit/i.test(sms)) {
+    failures.push(`${name}: supply SMS leaked price or margin`);
+  }
   await page.screenshot({ path: `${out}/${name}-sms.png` });
+
+  await page.click('[data-testid="tab-quote"]');
+  await page.waitForSelector('[data-testid="sale-price"]');
+  const materialAtZero = await page.$eval('[data-testid="material-cost"]', (node) => node.textContent);
+  const saleAtZero = await page.$eval('[data-testid="sale-price"]', (node) => node.textContent);
+  if (saleAtZero !== materialAtZero) failures.push(`${name}: 0% markup sale ${saleAtZero} != material ${materialAtZero}`);
+  await page.$eval('[data-testid="margin-slider"]', (el) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(el, "20");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.querySelector('[data-testid="margin-readout"]')?.textContent?.includes("20"));
+  await page.click('[data-testid="preset-32"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="margin-readout"]')?.textContent?.trim() === "32%");
+  const saleMarkup = await page.$eval('[data-testid="sale-price"]', (node) => node.textContent);
+  if (saleMarkup === materialAtZero) failures.push(`${name}: 32% markup did not change the sale price`);
+  await page.click('[data-testid="mode-gross"]');
+  const saleGross = await page.$eval('[data-testid="sale-price"]', (node) => node.textContent);
+  if (saleGross === saleMarkup) failures.push(`${name}: gross margin did not change the sale price`);
+  await page.click('[data-testid="mode-markup"]');
+  await page.click('[data-testid="book-nc-avg"]');
+  await page.waitForFunction(
+    (previous) => document.querySelector('[data-testid="material-cost"]')?.textContent !== previous,
+    {},
+    materialAtZero,
+  );
+  await page.click('[data-testid="book-ces"]');
+  await page.click('[data-testid="preset-50"]');
+  const client = await page.$eval('[data-testid="client-quote"]', (node) => node.textContent || "");
+  if (!client.includes("Total:") || /margin|wholesale|profit/i.test(client)) {
+    failures.push(`${name}: client quote leaked internals`);
+  }
+  if (client.includes(materialAtZero || "___none___")) {
+    failures.push(`${name}: client quote included the wholesale material total`);
+  }
+  if (name === "mobile") {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 2) failures.push(`mobile quote page overflowed by ${overflow}px`);
+    await page.screenshot({ path: `${out}/${name}-quote.png`, fullPage: true });
+  }
 
   await page.click('[data-testid="tab-blueprint"]');
   await page.click('[data-testid="sample-two-story"]');

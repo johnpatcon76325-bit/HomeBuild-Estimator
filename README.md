@@ -27,3 +27,7 @@ With Chrome installed, `node scripts/verify-browser.mjs` checks the running app 
 ## Samples
 
 Three schematic plans load with the app: a 1,850 sq ft Wake County ranch, a 2,650 sq ft two-story, and a 1,350 sq ft townhome. They are original diagrams, not construction documents.
+
+## Pricing
+
+The Quote tab prices the takeoff from a Dec 1, 2026 contractor benchmark: a City Electric Supply reference (set from published wholesale counters, not a CES account login), an NC distributor average for CED / Graybar / Rexel, or your own overrides. Overrides stay in `localStorage`. The margin slider runs from 0% to 50% as markup (percent added on top of material cost) or gross margin (`cost / (1 − margin)`). The supply-house text stays quantities only. Copy client quote sends the sale price without wholesale cost or margin.
