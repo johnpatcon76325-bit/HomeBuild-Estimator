@@ -10,6 +10,8 @@ import {
   clampMargin,
   defaultPriceBook,
   formatMoney,
+  GROSS_MARGIN_MAX_PERCENT,
+  MARKUP_MAX_PERCENT,
   laborDollars,
   normalizeQuote,
   priceTakeoff,
@@ -95,17 +97,32 @@ describe("supplier price book", () => {
 describe("margin slider math", () => {
   const costs = { roughCost: 1000, trimCost: 500, labor: 0 };
 
-  it("clamps the slider at 0% and 50%", () => {
+  it("clamps markup at 0% and 100%, and gross margin below a divide-by-zero", () => {
+    expect(MARKUP_MAX_PERCENT).toBe(100);
+    expect(GROSS_MARGIN_MAX_PERCENT).toBe(95);
     expect(clampMargin(0)).toBe(0);
     expect(clampMargin(32)).toBe(32);
     expect(clampMargin(50)).toBe(50);
-    expect(clampMargin(80)).toBe(50);
+    expect(clampMargin(75)).toBe(75);
+    expect(clampMargin(80)).toBe(80);
+    expect(clampMargin(100)).toBe(100);
+    expect(clampMargin(140)).toBe(100);
     expect(clampMargin(-4)).toBe(0);
     expect(clampMargin(Number.NaN)).toBe(0);
-    expect(normalizeQuote({ marginPercent: 63 }).marginPercent).toBe(50);
+    expect(clampMargin(Number.POSITIVE_INFINITY)).toBe(0);
+    expect(normalizeQuote({ marginPercent: 100 }).marginPercent).toBe(100);
+    expect(normalizeQuote({ marginPercent: 63 }).marginPercent).toBe(63);
+
+    expect(clampMargin(90, "gross")).toBe(90);
+    expect(clampMargin(95, "gross")).toBe(95);
+    expect(clampMargin(96, "gross")).toBe(95);
+    expect(clampMargin(100, "gross")).toBe(95);
+    expect(clampMargin(Number.NaN, "gross")).toBe(0);
+    expect(normalizeQuote({ marginPercent: 100, marginMode: "gross" }).marginPercent).toBe(95);
+    expect(normalizeQuote({ marginPercent: 75, marginMode: "gross" }).marginPercent).toBe(75);
   });
 
-  it("adds markup on top of material cost", () => {
+  it("adds 0%, 32%, 50%, 75%, and 100% markup on top of material cost", () => {
     const zero = quoteFromCosts({ ...costs, marginPercent: 0, marginMode: "markup" });
     expect(zero.materialSale).toBe(1500);
     expect(zero.salePrice).toBe(1500);
@@ -119,13 +136,29 @@ describe("margin slider math", () => {
     expect(tract.roughSale + tract.trimSale).toBe(1980);
     expect(tract.grossMarginPercent).toBeCloseTo(24.2424, 3);
 
-    const max = quoteFromCosts({ ...costs, marginPercent: 80, marginMode: "markup" });
-    expect(max.marginPercent).toBe(50);
-    expect(max.materialSale).toBe(2250);
+    const half = quoteFromCosts({ ...costs, marginPercent: 50, marginMode: "markup" });
+    expect(half.marginPercent).toBe(50);
+    expect(half.materialSale).toBe(2250);
+    expect(half.profit).toBe(750);
     expect(applyMargin(1500, 50, "markup")).toBe(2250);
+
+    const seventyFive = quoteFromCosts({ ...costs, marginPercent: 75, marginMode: "markup" });
+    expect(seventyFive.materialSale).toBe(2625);
+    expect(seventyFive.profit).toBe(1125);
+    expect(seventyFive.grossMarginPercent).toBeCloseTo(42.857, 2);
+
+    const doubled = quoteFromCosts({ ...costs, marginPercent: 100, marginMode: "markup" });
+    expect(doubled.marginPercent).toBe(100);
+    expect(doubled.materialSale).toBe(3000);
+    expect(doubled.salePrice).toBe(3000);
+    expect(doubled.profit).toBe(1500);
+    expect(doubled.grossMarginPercent).toBeCloseTo(50, 5);
+    expect(applyMargin(1500, 100, "markup")).toBe(3000);
+    expect(applyMargin(1500, 140, "markup")).toBe(3000);
+    expect(Number.isFinite(doubled.salePrice)).toBe(true);
   });
 
-  it("prices gross margin as cost / (1 - margin)", () => {
+  it("prices gross margin as cost / (1 - margin) and caps 100% at 95%", () => {
     const zero = quoteFromCosts({ ...costs, marginPercent: 0, marginMode: "gross" });
     expect(zero.salePrice).toBe(1500);
 
@@ -135,11 +168,27 @@ describe("margin slider math", () => {
     expect(mid.grossMarginPercent).toBeCloseTo(32, 1);
     expect(mid.roughSale + mid.trimSale).toBe(mid.materialSale);
 
-    const max = quoteFromCosts({ ...costs, marginPercent: 50, marginMode: "gross" });
-    expect(max.materialSale).toBe(3000);
-    expect(max.profit).toBe(1500);
-    expect(max.grossMarginPercent).toBe(50);
-    expect(applyMargin(1500, 90, "gross")).toBe(3000);
+    const half = quoteFromCosts({ ...costs, marginPercent: 50, marginMode: "gross" });
+    expect(half.materialSale).toBe(3000);
+    expect(half.profit).toBe(1500);
+    expect(half.grossMarginPercent).toBe(50);
+
+    const ninety = quoteFromCosts({ ...costs, marginPercent: 90, marginMode: "gross" });
+    expect(ninety.marginPercent).toBe(90);
+    expect(ninety.materialSale).toBe(15000);
+    expect(ninety.grossMarginPercent).toBeCloseTo(90, 1);
+
+    const cap = quoteFromCosts({ ...costs, marginPercent: 100, marginMode: "gross" });
+    expect(cap.marginPercent).toBe(95);
+    expect(cap.materialSale).toBe(30000);
+    expect(cap.profit).toBe(28500);
+    expect(cap.grossMarginPercent).toBeCloseTo(95, 5);
+    expect(Number.isFinite(cap.salePrice)).toBe(true);
+    expect(cap.salePrice).not.toBe(Number.POSITIVE_INFINITY);
+    expect(applyMargin(1500, 95, "gross")).toBe(30000);
+    expect(applyMargin(1500, 100, "gross")).toBe(30000);
+    expect(applyMargin(1500, 90, "gross")).toBe(15000);
+    expect(applyMargin(0, 100, "gross")).toBe(0);
   });
 
   it("adds labor and permits on top of the material sale", () => {
@@ -182,6 +231,22 @@ describe("margin slider math", () => {
     expect(text).not.toContain("$1,500.00");
     expect(text).not.toContain("$500.00");
     expect(text.toLowerCase()).not.toMatch(/margin|wholesale|profit|ces|cost/);
+  });
+
+  it("keeps a full takeoff finite at 100% markup and at the gross-margin cap", () => {
+    const takeoff = calculateTakeoff(wakeRanch);
+    const zero = priceTakeoff(takeoff, defaultPriceBook(), wakeRanch.panelAmps, { marginPercent: 0, marginMode: "markup" });
+    const markup = priceTakeoff(takeoff, defaultPriceBook(), wakeRanch.panelAmps, { marginPercent: 100, marginMode: "markup" });
+    expect(markup.marginPercent).toBe(100);
+    expect(markup.materialSale).toBe(roundCheck(zero.materialCost * 2));
+    expect(markup.grossMarginPercent).toBeCloseTo(50, 5);
+    expect(Number.isFinite(markup.salePrice)).toBe(true);
+
+    const gross = priceTakeoff(takeoff, defaultPriceBook(), wakeRanch.panelAmps, { marginPercent: 100, marginMode: "gross" });
+    expect(gross.marginPercent).toBe(95);
+    expect(Number.isFinite(gross.salePrice)).toBe(true);
+    expect(gross.materialSale).toBeGreaterThan(markup.materialSale);
+    expect(gross.salePrice).not.toBe(Number.POSITIVE_INFINITY);
   });
 
   it("keeps the supply-house text to quantities only", () => {

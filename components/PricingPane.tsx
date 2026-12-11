@@ -4,8 +4,10 @@ import { buildClientQuote, smsHref } from "@/lib/sms";
 import {
   bookNote,
   bookTitle,
+  clampMargin,
   formatMoney,
   formatPercent,
+  marginCeiling,
   type MarginMode,
   type PriceBookId,
   type PriceBookState,
@@ -20,7 +22,7 @@ const BOOKS: { id: PriceBookId; short: string }[] = [
   { id: "custom", short: "Custom" },
 ];
 
-const PRESETS = [20, 32, 40, 50];
+const PRESETS = [20, 32, 50, 75, 100];
 
 export function PricingPane({
   job,
@@ -50,6 +52,17 @@ export function PricingPane({
     includePhaseSplit: quote.includePhaseSplit,
   });
   const mode: MarginMode = quote.marginMode;
+  const ceiling = marginCeiling(mode);
+
+  function setMargin(percent: number, marginMode: MarginMode = mode) {
+    onQuote({ ...quote, marginMode, marginPercent: clampMargin(percent, marginMode) });
+  }
+
+  function presetPressed(preset: number): boolean {
+    const applied = clampMargin(preset, mode);
+    if (quote.marginPercent !== applied) return false;
+    return !PRESETS.some((earlier) => earlier < preset && clampMargin(earlier, mode) === applied);
+  }
 
   async function copyQuote() {
     try {
@@ -107,32 +120,35 @@ export function PricingPane({
             className="margin-slider"
             type="range"
             min={0}
-            max={50}
+            max={ceiling}
             step={1}
-            value={quote.marginPercent}
-            onChange={(event) => onQuote({ ...quote, marginPercent: Number(event.target.value) })}
+            value={Math.min(quote.marginPercent, ceiling)}
+            onChange={(event) => setMargin(Number(event.target.value))}
           />
         </label>
-        <div className="mt-2 grid grid-cols-4 gap-2">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              data-testid={`preset-${preset}`}
-              aria-pressed={quote.marginPercent === preset}
-              onClick={() => onQuote({ ...quote, marginPercent: preset })}
-              className={`min-h-tap rounded-xl text-sm font-bold ${quote.marginPercent === preset ? "bg-amberjob text-slate-950" : "bg-slate-800"}`}
-            >
-              {preset}%
-            </button>
-          ))}
+        <div className="mt-2 grid grid-cols-5 gap-1.5">
+          {PRESETS.map((preset) => {
+            const pressed = presetPressed(preset);
+            return (
+              <button
+                key={preset}
+                type="button"
+                data-testid={`preset-${preset}`}
+                aria-pressed={pressed}
+                onClick={() => setMargin(preset)}
+                className={`min-h-tap rounded-xl px-1 text-sm font-bold ${pressed ? "bg-amberjob text-slate-950" : "bg-slate-800"}`}
+              >
+                {preset}%
+              </button>
+            );
+          })}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
             data-testid="mode-markup"
             aria-pressed={mode === "markup"}
-            onClick={() => onQuote({ ...quote, marginMode: "markup" })}
+            onClick={() => setMargin(quote.marginPercent, "markup")}
             className={`min-h-tap rounded-xl font-bold ${mode === "markup" ? "bg-amberjob text-slate-950" : "bg-slate-800"}`}
           >
             Markup
@@ -141,16 +157,16 @@ export function PricingPane({
             type="button"
             data-testid="mode-gross"
             aria-pressed={mode === "gross"}
-            onClick={() => onQuote({ ...quote, marginMode: "gross" })}
+            onClick={() => setMargin(quote.marginPercent, "gross")}
             className={`min-h-tap rounded-xl font-bold ${mode === "gross" ? "bg-amberjob text-slate-950" : "bg-slate-800"}`}
           >
             Gross margin
           </button>
         </div>
-        <p className="mt-3 text-sm text-slate-300">
+        <p className="mt-3 text-sm leading-relaxed text-slate-300" data-testid="margin-note">
           {mode === "markup"
-            ? "Sliding to 32% adds 32% on top of the material total."
-            : "Gross margin prices the job at cost divided by (1 − margin)."}
+            ? "Sliding to 32% adds 32% on top of the material total. 100% doubles the cost."
+            : "Gross margin prices the job at cost divided by (1 − margin). Capped at 95% so the price stays a real number. 100% would divide by zero."}
         </p>
       </section>
 
