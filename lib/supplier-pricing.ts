@@ -114,6 +114,19 @@ const ITEMS: CatalogItem[] = [
 
 const ITEM_BY_SKU = new Map(ITEMS.map((item) => [item.sku, item]));
 
+/** Markup slider ceiling. 100% markup doubles cost (a 50% gross margin). */
+export const MARKUP_MAX_PERCENT = 100;
+
+/**
+ * Gross margin cannot reach 100%: sale = cost / (1 − margin) divides by zero.
+ * 95% is the highest slider stop that still yields a finite price (20× cost).
+ */
+export const GROSS_MARGIN_MAX_PERCENT = 95;
+
+export function marginCeiling(mode: MarginMode): number {
+  return mode === "gross" ? GROSS_MARGIN_MAX_PERCENT : MARKUP_MAX_PERCENT;
+}
+
 export function defaultQuote(): JobQuote {
   return {
     marginPercent: 0,
@@ -132,8 +145,8 @@ export function normalizeQuote(quote: Partial<JobQuote> | undefined): JobQuote {
   const base = defaultQuote();
   if (!quote) return base;
   return {
-    marginPercent: clampMargin(quote.marginPercent ?? base.marginPercent),
     marginMode: quote.marginMode === "gross" ? "gross" : "markup",
+    marginPercent: clampMargin(quote.marginPercent ?? base.marginPercent, quote.marginMode === "gross" ? "gross" : "markup"),
     roughHours: nonNegative(quote.roughHours),
     roughRate: nonNegative(quote.roughRate ?? base.roughRate),
     trimHours: nonNegative(quote.trimHours),
@@ -152,9 +165,9 @@ export function resetPriceBook(): PriceBookState {
   return defaultPriceBook();
 }
 
-export function clampMargin(percent: number): number {
+export function clampMargin(percent: number, mode: MarginMode = "markup"): number {
   if (!Number.isFinite(percent)) return 0;
-  return Math.min(50, Math.max(0, Math.round(percent)));
+  return Math.min(marginCeiling(mode), Math.max(0, Math.round(percent)));
 }
 
 function nonNegative(value: number | undefined): number {
@@ -358,10 +371,16 @@ export function priceItem(
 }
 
 export function applyMargin(cost: number, percent: number, mode: MarginMode): number {
-  const margin = clampMargin(percent) / 100;
-  if (cost <= 0) return 0;
-  if (mode === "gross") return roundMoney(cost / (1 - margin));
-  return roundMoney(cost * (1 + margin));
+  const margin = clampMargin(percent, mode) / 100;
+  if (!(cost > 0)) return 0;
+  if (mode === "gross") {
+    const denominator = 1 - margin;
+    if (!(denominator > 0)) return roundMoney(cost);
+    const sale = cost / denominator;
+    return Number.isFinite(sale) ? roundMoney(sale) : roundMoney(cost);
+  }
+  const sale = cost * (1 + margin);
+  return Number.isFinite(sale) ? roundMoney(sale) : roundMoney(cost);
 }
 
 export function quoteFromCosts(input: {
@@ -374,7 +393,7 @@ export function quoteFromCosts(input: {
   const roughCost = roundMoney(input.roughCost);
   const trimCost = roundMoney(input.trimCost);
   const materialCost = roundMoney(roughCost + trimCost);
-  const marginPercent = clampMargin(input.marginPercent);
+  const marginPercent = clampMargin(input.marginPercent, input.marginMode);
   const materialSale = applyMargin(materialCost, marginPercent, input.marginMode);
   const roughSale = materialCost === 0 ? 0 : roundMoney(materialSale * (roughCost / materialCost));
   const trimSale = roundMoney(materialSale - roughSale);

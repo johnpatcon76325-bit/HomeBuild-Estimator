@@ -125,7 +125,7 @@ export interface BlueprintRef {
 }
 
 export interface JobQuote {
-  /** 0–50. Values outside the range are clamped. */
+  /** 0–100 in markup mode. Gross margin clamps to 0–95 so cost / (1 − margin) stays finite. */
   marginPercent: number;
   /** Markup adds the percent on top of cost. Gross margin prices at cost / (1 − margin). */
   marginMode: "markup" | "gross";

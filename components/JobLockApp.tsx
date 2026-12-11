@@ -70,7 +70,7 @@ export function JobLockApp() {
 
   function setQuote(next: JobQuote) {
     if (!job) return;
-    replace({ ...job, quote: next });
+    replace({ ...job, quote: normalizeQuote(next) });
   }
 
   function loadSample(id: string) {

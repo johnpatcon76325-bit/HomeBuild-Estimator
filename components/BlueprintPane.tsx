@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { optimizeBlueprintPhoto } from "@/lib/blueprint-photo";
 import type { Takeoff } from "@/lib/ncec-engine";
 import { publicPath } from "@/lib/public-path";
 import { sampleAsset } from "@/lib/samples";
@@ -50,6 +51,7 @@ export function BlueprintPane({
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [optimizing, setOptimizing] = useState(false);
   const [knownFt, setKnownFt] = useState(job.calibration?.knownFt ?? 10);
   const [calibrating, setCalibrating] = useState(false);
   const [calA, setCalA] = useState<{ x: number; y: number } | null>(null);
@@ -57,6 +59,13 @@ export function BlueprintPane({
   const sheetRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null);
+  const localPreview = useRef<{ jobId: string; mime: string; url: string } | null>(null);
+
+  function rememberPreview(url: string, mime: string) {
+    if (localPreview.current && localPreview.current.url !== url) URL.revokeObjectURL(localPreview.current.url);
+    localPreview.current = { jobId: job.id, mime, url };
+    setUploadUrl(url);
+  }
 
   useEffect(() => {
     setZoom(1);
@@ -64,10 +73,9 @@ export function BlueprintPane({
     setPage(1);
     setSheet("drawing");
     setPdfError(null);
-    setNotice(null);
     setCalA(null);
     let cancelled = false;
-    let url: string | null = null;
+    let effectUrl: string | null = null;
     (async () => {
       if (job.blueprint.source !== "upload") {
         setUploadUrl(null);
@@ -75,19 +83,35 @@ export function BlueprintPane({
         setPdfBytes(null);
         return;
       }
+      const mime = job.blueprint.mime || "";
+      const preview = localPreview.current;
+      if (preview && preview.jobId === job.id && preview.mime === mime) {
+        const isPdf = mime.includes("pdf");
+        setUploadKind(isPdf ? "pdf" : "image");
+        setUploadUrl(preview.url);
+        return;
+      }
       const blob = await loadBlueprint(job.id);
       if (cancelled || !blob) return;
-      url = URL.createObjectURL(blob);
-      const isPdf = (job.blueprint.mime || blob.type).includes("pdf");
+      effectUrl = URL.createObjectURL(blob);
+      if (cancelled) {
+        URL.revokeObjectURL(effectUrl);
+        return;
+      }
+      const isPdf = (mime || blob.type).includes("pdf");
       setUploadKind(isPdf ? "pdf" : "image");
-      setUploadUrl(url);
+      setUploadUrl(effectUrl);
       if (isPdf) setPdfBytes(new Uint8Array(await blob.arrayBuffer()));
     })().catch(() => setPdfError("The saved plan could not be opened on this phone."));
     return () => {
       cancelled = true;
-      if (url) URL.revokeObjectURL(url);
+      if (effectUrl) URL.revokeObjectURL(effectUrl);
     };
-  }, [job.id, job.blueprint.source, job.blueprint.mime]);
+  }, [job.id, job.blueprint.source, job.blueprint.mime, job.blueprint.fileName]);
+
+  useEffect(() => {
+    if (job.blueprint.source !== "upload") setNotice(null);
+  }, [job.id, job.blueprint.source]);
 
   useEffect(() => {
     const showPdf = sheet === "pdf" || uploadKind === "pdf";
@@ -168,23 +192,72 @@ export function BlueprintPane({
     addPin(x, y);
   }
 
-  async function onFile(file: File | undefined) {
+  function revealSheet() {
+    document.getElementById("blueprint-stage")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
+  async function openPlanFile(file: File | undefined, kind: "upload" | "camera") {
     if (!file) return;
-    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-    const isImage = ["image/png", "image/jpeg", "image/webp"].includes(file.type);
+    const namedPdf = file.name.toLowerCase().endsWith(".pdf");
+    const isPdf = kind === "upload" && (file.type === "application/pdf" || namedPdf);
+    const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|heic|heif)$/i.test(file.name);
+    if (kind === "camera" && !isImage) {
+      setNotice("The camera button takes a photo. Use Upload plan for a PDF.");
+      return;
+    }
     if (!isPdf && !isImage) {
       setNotice("Use a PDF, PNG, JPG, or WebP of the plan.");
       return;
     }
-    await saveBlueprint(job.id, file);
-    setPdfBytes(isPdf ? new Uint8Array(await file.arrayBuffer()) : null);
-    setUploadKind(isPdf ? "pdf" : "image");
-    setSheet(isPdf ? "pdf" : "drawing");
+
+    setPdfError(null);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setPage(1);
+    revealSheet();
+
+    let ready = file;
+    if (kind === "camera") {
+      setOptimizing(true);
+      setNotice("Optimizing the photo for this phone…");
+      try {
+        ready = await optimizeBlueprintPhoto(file);
+      } catch {
+        ready = file;
+      }
+    }
+
+    const mime = ready.type || (isPdf ? "application/pdf" : "image/jpeg");
+    let saved = true;
+    try {
+      await saveBlueprint(job.id, ready);
+    } catch {
+      saved = false;
+    }
+
+    if (isPdf) {
+      setPdfBytes(new Uint8Array(await ready.arrayBuffer()));
+      setUploadKind("pdf");
+      setSheet("pdf");
+    } else {
+      rememberPreview(URL.createObjectURL(ready), mime);
+      setPdfBytes(null);
+      setUploadKind("image");
+      setSheet("drawing");
+    }
     onChange({
       ...job,
-      blueprint: { source: "upload", fileName: file.name, mime: file.type || (isPdf ? "application/pdf" : "image/jpeg"), pageCount: 1 },
+      blueprint: { source: "upload", fileName: ready.name, mime, pageCount: 1 },
     });
-    setNotice(null);
+    setOptimizing(false);
+    if (!saved) {
+      setNotice("This phone blocked saving the plan. It stays open for now, but it may be gone after a reload.");
+    } else if (kind === "camera") {
+      setNotice("Photo is on the sheet. Tap to drop a pin, or start a scale line to measure.");
+      revealSheet();
+    } else {
+      setNotice(null);
+    }
   }
 
   async function analyze() {
@@ -290,15 +363,37 @@ export function BlueprintPane({
             accept="application/pdf,image/png,image/jpeg,image/webp"
             data-testid="upload-plan"
             onChange={(event) => {
-              void onFile(event.target.files?.[0]);
+              void openPlanFile(event.target.files?.[0], "upload");
               event.target.value = "";
             }}
           />
         </label>
-        <button type="button" data-testid="analyze-plan" disabled={busy} onClick={() => void analyze()} className="min-h-tap rounded-xl border border-amberjob font-bold text-amberjob disabled:opacity-60">
-          {busy ? "Reading…" : "Analyze sheet"}
-        </button>
+        <label
+          className={`flex min-h-tap cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl bg-amberjob px-2 py-2 text-center text-sm font-bold leading-tight text-slate-950 ${optimizing ? "pointer-events-none opacity-70" : ""}`}
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M4 8h3l2-2h6l2 2h3v11H4V8z" strokeLinejoin="round" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+          <span>{optimizing ? "Optimizing…" : "Take Photo of Blueprint"}</span>
+          <input
+            className="sr-only"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            disabled={optimizing}
+            aria-label="Take Photo of Blueprint"
+            data-testid="snap-blueprint"
+            onChange={(event) => {
+              void openPlanFile(event.target.files?.[0], "camera");
+              event.target.value = "";
+            }}
+          />
+        </label>
       </div>
+      <button type="button" data-testid="analyze-plan" disabled={busy} onClick={() => void analyze()} className="min-h-tap w-full rounded-xl border border-amberjob font-bold text-amberjob disabled:opacity-60">
+        {busy ? "Reading…" : "Analyze sheet"}
+      </button>
       {asset?.pdf ? (
         <button type="button" data-testid="open-sample-pdf" onClick={() => setSheet(sheet === "pdf" ? "drawing" : "pdf")} className="min-h-tap w-full rounded-xl bg-slate-800 font-bold">
           {sheet === "pdf" ? "Show schematic drawing" : "Open ranch PDF sheet"}
@@ -311,7 +406,7 @@ export function BlueprintPane({
       ) : null}
       {pdfError ? <p className="rounded-xl border border-red-900 bg-red-950/50 p-3 text-sm text-red-100">{pdfError}</p> : null}
 
-      <div className="overflow-hidden rounded-2xl border border-line bg-[#d7d1c4]">
+      <div id="blueprint-stage" className="overflow-hidden rounded-2xl border border-line bg-[#d7d1c4]">
         <div className="flex items-center justify-between gap-2 bg-slate-950 px-2 py-2">
           <button type="button" className="min-h-tap min-w-tap rounded-xl bg-slate-800 text-xl font-bold" onClick={() => setZoom((value) => Math.max(1, Number((value - 0.25).toFixed(2))))} aria-label="Zoom out">
             −
@@ -345,7 +440,11 @@ export function BlueprintPane({
             onPointerMove={pointerMove}
             onPointerUp={pointerUp}
           >
-            {showPdf ? (
+            {optimizing ? (
+              <div data-testid="photo-optimizing" className="flex h-64 items-center justify-center bg-slate-200 p-6 text-center text-lg font-bold text-slate-800">
+                Optimizing photo…
+              </div>
+            ) : showPdf ? (
               <canvas ref={canvasRef} className="block max-w-none bg-white" />
             ) : imageSrc ? (
               // eslint-disable-next-line @next/next/no-img-element
