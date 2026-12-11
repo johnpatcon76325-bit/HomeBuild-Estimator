@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+dist
+coverage
+public/pdf.worker.min.mjs
+*.log
+.DS_Store
+.vercel
+.env
+.env.local
+*.tsbuildinfo

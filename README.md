@@ -1,0 +1,29 @@
+# JobLock+ Electro Takeoff
+
+Mobile-first takeoff for residential new-build electrical techs working rough-in and trim-out in North Carolina. Open a sample plan or upload a PDF/image, adjust rooms, and get wire, devices, a waste buffer, and a text you can send to the supply house.
+
+This is a field-ordering aid. It is not a stamped design. The inspector and the code cycle on the permit decide.
+
+## Code basis
+
+The calculator uses the **2020 North Carolina Electrical Code** (2020 NEC plus NC amendments), which is the cycle contractors are enforcing while the 2023 NEC / 2024 NC State Building Code is delayed (S.L. 2025-2). Notes in the app call out outdoor emergency disconnects (230.85), 250V GFCI, NM-B at the 60°C column, and the island-receptacle difference in the delayed 2023 text.
+
+## Run
+
+```bash
+npm install
+npm test
+npm run dev
+```
+
+`npm run build` produces the production server. Jobs stay in `localStorage`. Uploaded plans stay in IndexedDB on the phone, so a dropped cell signal does not wipe the takeoff.
+
+With Chrome installed, `node scripts/verify-browser.mjs` checks the running app at mobile (390×844) and desktop (1280×800): sample plans, waste percent, rough-in, trim-out, SMS text, tap-to-pin, and the no-key analyzer notice. Set `BASE_URL` if the server is not on port 3456.
+
+## Blueprint reading
+
+`POST /api/analyze-blueprint` with `{ "imageBase64", "mime" }` calls a vision model when `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set (`OPENAI_VISION_MODEL` / `ANTHROPIC_VISION_MODEL` optional). With no key the route returns `503` and `code: "NO_API_KEY"`. Tap-to-pin and the room builder keep working.
+
+## Samples
+
+Three schematic plans load with the app: a 1,850 sq ft Wake County ranch, a 2,650 sq ft two-story, and a 1,350 sq ft townhome. They are original diagrams, not construction documents.

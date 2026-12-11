@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --bg: #070b10;
+  --panel: #121a24;
+  --ink: #f4f7fb;
+  --muted: #9aabbd;
+  --amber: #ffb703;
+  --line: #2c3a4d;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100%;
+}
+
+body {
+  font-family: "Avenir Next", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+.qty {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+
+.sheet-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+::selection {
+  background: #ffb703;
+  color: #1a1203;
+}

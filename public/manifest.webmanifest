@@ -1,0 +1,9 @@
+{
+  "name": "JobLock+ Electro Takeoff",
+  "short_name": "JobLock+",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070b10",
+  "theme_color": "#070b10",
+  "description": "North Carolina residential electrical takeoff for rough-in and trim-out."
+}
