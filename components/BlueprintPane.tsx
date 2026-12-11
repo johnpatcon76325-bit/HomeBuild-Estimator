@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Takeoff } from "@/lib/ncec-engine";
+import { publicPath } from "@/lib/public-path";
 import { sampleAsset } from "@/lib/samples";
 import { averageHomerunFt } from "@/lib/scale";
 import { loadBlueprint, saveBlueprint } from "@/lib/storage";
 import type { Job, PinSymbol, PlanPin } from "@/lib/types";
-import type { VisionParse } from "@/lib/vision";
+import { noKeyMessage, type VisionParse } from "@/lib/vision";
 
 const SYMBOLS: { id: PinSymbol; label: string; mark: string }[] = [
   { id: "tr15", label: "15A TR", mark: "15" },
@@ -95,7 +96,7 @@ export function BlueprintPane({
     (async () => {
       let data = pdfBytes;
       if (!data && job.blueprint.sampleId === "wake-ranch" && sheet === "pdf") {
-        const response = await fetch("/samples/wake-ranch.pdf");
+        const response = await fetch(publicPath("/samples/wake-ranch.pdf"));
         if (!response.ok) throw new Error("Sample PDF missing");
         data = new Uint8Array(await response.arrayBuffer());
       }
@@ -104,7 +105,7 @@ export function BlueprintPane({
         GlobalWorkerOptions: { workerSrc: string };
         getDocument: (src: { data: Uint8Array }) => { promise: Promise<PdfDoc> };
       };
-      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+      pdfjs.GlobalWorkerOptions.workerSrc = publicPath("/pdf.worker.min.mjs");
       const doc = await pdfjs.getDocument({ data }).promise;
       if (cancelled) return;
       setPageCount(doc.numPages);
@@ -191,20 +192,25 @@ export function BlueprintPane({
     setNotice(null);
     try {
       const dataUrl = await snapshot();
-      const response = await fetch("/api/analyze-blueprint", {
+      const response = await fetch(publicPath("/api/analyze-blueprint"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageBase64: dataUrl, mime: "image/jpeg" }),
       });
-      const payload = (await response.json()) as { ok: boolean; message?: string; plan?: VisionParse };
+      const contentType = response.headers.get("content-type") || "";
+      if (response.status === 404 || response.status === 405 || !contentType.includes("json")) {
+        setNotice(noKeyMessage());
+        return;
+      }
+      const payload = (await response.json()) as { ok: boolean; message?: string; code?: string; plan?: VisionParse };
       if (!payload.ok || !payload.plan) {
-        setNotice(payload.message || "The plan could not be read. Keep pinning or edit the rooms.");
+        setNotice(payload.code === "NO_API_KEY" ? noKeyMessage() : payload.message || noKeyMessage());
         return;
       }
       onChange(mergePlan(job, payload.plan));
       setNotice(`Loaded ${payload.plan.rooms.length} rooms from the sheet. Check them on the Rooms tab before you order.`);
     } catch {
-      setNotice("The analyzer did not answer. Pin the plan or edit rooms — the takeoff does not need a key.");
+      setNotice(noKeyMessage());
     } finally {
       setBusy(false);
     }

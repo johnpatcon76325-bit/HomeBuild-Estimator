@@ -5,7 +5,7 @@
   "description": "JobLock+ Electro Takeoff — mobile-first NC residential electrical material takeoff for rough-in and trim-out.",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/next-build.mjs",
     "start": "next start",
     "test": "vitest run",
     "postinstall": "node scripts/copy-pdf-worker.mjs"

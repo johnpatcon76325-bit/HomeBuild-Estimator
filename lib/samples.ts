@@ -1,3 +1,4 @@
+import { publicPath } from "./public-path";
 import type { HouseInput, Job, RoomInput } from "./types";
 
 const now = "2026-01-01T00:00:00.000Z";
@@ -564,9 +565,9 @@ export const townhome: HouseInput = shell({
 export const SAMPLE_HOUSES: HouseInput[] = [wakeRanch, twoStory, townhome];
 
 export function sampleAsset(id: string): { svg: string; pdf?: string } | null {
-  if (id === "wake-ranch") return { svg: "/samples/wake-ranch.svg", pdf: "/samples/wake-ranch.pdf" };
-  if (id === "two-story") return { svg: "/samples/two-story.svg" };
-  if (id === "townhome") return { svg: "/samples/townhome.svg" };
+  if (id === "wake-ranch") return { svg: publicPath("/samples/wake-ranch.svg"), pdf: publicPath("/samples/wake-ranch.pdf") };
+  if (id === "two-story") return { svg: publicPath("/samples/two-story.svg") };
+  if (id === "townhome") return { svg: publicPath("/samples/townhome.svg") };
   return null;
 }
 

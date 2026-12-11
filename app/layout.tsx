@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { publicPath } from "@/lib/public-path";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -6,7 +7,7 @@ export const metadata: Metadata = {
   description:
     "Mobile takeoff for North Carolina residential rough-in and trim-out: wire, devices, waste, and a supply-house text.",
   applicationName: "JobLock+",
-  manifest: "/manifest.webmanifest",
+  manifest: publicPath("/manifest.webmanifest"),
   appleWebApp: { capable: true, title: "JobLock+", statusBarStyle: "black-translucent" },
 };
 

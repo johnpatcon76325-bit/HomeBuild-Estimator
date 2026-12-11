@@ -16,7 +16,9 @@ npm test
 npm run dev
 ```
 
-`npm run build` produces the production server. Jobs stay in `localStorage`. Uploaded plans stay in IndexedDB on the phone, so a dropped cell signal does not wipe the takeoff.
+`npm run dev` and `npm run build` keep the Node server, including `POST /api/analyze-blueprint`. `GITHUB_PAGES=true npm run build` writes a static site to `out/` for GitHub Pages. That export has no API route; Analyze sheet shows the same no-key notice, and plans, pins, rooms, the code engine, waste, pricing, and SMS still run in the browser.
+
+The Pages URL is [https://johnpatcon76325-bit.github.io/HomeBuild-Estimator/](https://johnpatcon76325-bit.github.io/HomeBuild-Estimator/). The first Actions run can fail until the repo’s Pages source is set to GitHub Actions (Settings → Pages). `GITHUB_TOKEN` cannot create that site by itself.
 
 With Chrome installed, `node scripts/verify-browser.mjs` checks the running app at mobile (390×844) and desktop (1280×800): sample plans, waste percent, rough-in, trim-out, SMS text, tap-to-pin, and the no-key analyzer notice. Set `BASE_URL` if the server is not on port 3456.
 
